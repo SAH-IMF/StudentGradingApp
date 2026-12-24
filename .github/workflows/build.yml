@@ -18,7 +18,6 @@ jobs:
     env:
       ANDROID_HOME: /home/runner/.buildozer/android/platform/android-sdk
       ANDROID_SDK_ROOT: /home/runner/.buildozer/android/platform/android-sdk
-      JAVA_HOME: /usr/lib/jvm/temurin-17-jdk-amd64
 
     steps:
       - name: Checkout repository
@@ -30,7 +29,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Python
+      - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -44,10 +43,12 @@ jobs:
             libtinfo5 cmake libffi-dev libssl-dev \
             build-essential ccache
 
-      - name: Install Android command line tools
+      - name: Set up Android command line tools
         uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
-      - name: Prepare Buildozer Android SDK
+      - name: Prepare Android SDK for Buildozer
         run: |
           SDK_ROOT="$ANDROID_HOME"
           mkdir -p "$SDK_ROOT"
@@ -59,10 +60,17 @@ jobs:
             exit 1
           fi
 
+          echo "Using sdkmanager: $SDKMANAGER"
+
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             --install "cmdline-tools;latest"
 
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "ERROR: Modern sdkmanager was not installed"
+            exit 1
+          fi
 
           mkdir -p "$SDK_ROOT/tools/bin"
           ln -sf "$SDKMANAGER" "$SDK_ROOT/tools/bin/sdkmanager"
@@ -73,28 +81,29 @@ jobs:
             --install \
             "platform-tools" \
             "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;28.2.13676358"
+            "build-tools;35.0.0"
 
       - name: Verify Android SDK
         run: |
           echo "Android SDK: $ANDROID_HOME"
+
           echo "Java version:"
           java -version
 
           echo "Checking SDK manager..."
           test -x "$ANDROID_HOME/tools/bin/sdkmanager"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
           echo "Checking AIDL..."
           test -x "$ANDROID_HOME/build-tools/35.0.0/aidl"
-
-          "$ANDROID_HOME/build-tools/35.0.0/aidl" --version
+          "$ANDROID_HOME/build-tools/35.0.0/aidl" --help >/dev/null 2>&1
+          echo "AIDL is working."
 
           echo "Checking Android platform..."
           test -d "$ANDROID_HOME/platforms/android-35"
 
-          echo "Checking NDK..."
-          test -d "$ANDROID_HOME/ndk/28.2.13676358"
+          echo "Checking build tools..."
+          test -d "$ANDROID_HOME/build-tools/35.0.0"
 
           echo "ANDROID SDK VERIFICATION SUCCESSFUL"
 
