@@ -7,20 +7,24 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 120
+    timeout-minutes: 180
 
     env:
       ANDROID_HOME: /home/runner/.buildozer/android/platform/android-sdk
       ANDROID_SDK_ROOT: /home/runner/.buildozer/android/platform/android-sdk
+      JAVA_HOME: /usr/lib/jvm/temurin-17-jdk-amd64
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -40,27 +44,71 @@ jobs:
             libtinfo5 cmake libffi-dev libssl-dev \
             build-essential ccache
 
-      - name: Install Android SDK
+      - name: Install Android command line tools
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK packages
+      - name: Prepare Buildozer Android SDK
         run: |
           SDK_ROOT="$ANDROID_HOME"
           mkdir -p "$SDK_ROOT"
-          yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses
-          sdkmanager --sdk_root="$SDK_ROOT" \
+
+          SDKMANAGER="$(command -v sdkmanager)"
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            --install "cmdline-tools;latest"
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          mkdir -p "$SDK_ROOT/tools/bin"
+          ln -sf "$SDKMANAGER" "$SDK_ROOT/tools/bin/sdkmanager"
+
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
+
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;28.2.13676358"
 
-          test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
-          echo "AIDL successfully installed."
+      - name: Verify Android SDK
+        run: |
+          echo "Android SDK: $ANDROID_HOME"
+          echo "Java version:"
+          java -version
+
+          echo "Checking SDK manager..."
+          test -x "$ANDROID_HOME/tools/bin/sdkmanager"
+
+          echo "Checking AIDL..."
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aidl"
+
+          "$ANDROID_HOME/build-tools/35.0.0/aidl" --version
+
+          echo "Checking Android platform..."
+          test -d "$ANDROID_HOME/platforms/android-35"
+
+          echo "Checking NDK..."
+          test -d "$ANDROID_HOME/ndk/28.2.13676358"
+
+          echo "ANDROID SDK VERIFICATION SUCCESSFUL"
 
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip
           pip install buildozer==1.6.0 cython==0.29.36
+
+      - name: Verify project files
+        run: |
+          test -f main.py
+          test -f database.py
+          test -f buildozer.spec
+          echo "All project files found."
 
       - name: Build Android APK
         run: |
