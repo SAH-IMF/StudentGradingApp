@@ -45,10 +45,8 @@ jobs:
 
       - name: Set up Android command line tools
         uses: android-actions/setup-android@v4
-        with:
-          packages: ''
 
-      - name: Prepare Android SDK for Buildozer
+      - name: Install Android SDK components
         run: |
           SDK_ROOT="$ANDROID_HOME"
           mkdir -p "$SDK_ROOT"
@@ -60,20 +58,15 @@ jobs:
             exit 1
           fi
 
-          echo "Using sdkmanager: $SDKMANAGER"
-
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             --install "cmdline-tools;latest"
 
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
 
           if [ ! -x "$SDKMANAGER" ]; then
-            echo "ERROR: Modern sdkmanager was not installed"
+            echo "ERROR: Modern sdkmanager not found"
             exit 1
           fi
-
-          mkdir -p "$SDK_ROOT/tools/bin"
-          ln -sf "$SDKMANAGER" "$SDK_ROOT/tools/bin/sdkmanager"
 
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
 
@@ -85,25 +78,18 @@ jobs:
 
       - name: Verify Android SDK
         run: |
-          echo "Android SDK: $ANDROID_HOME"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
-          echo "Java version:"
-          java -version
-
-          echo "Checking SDK manager..."
-          test -x "$ANDROID_HOME/tools/bin/sdkmanager"
-          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "Checking SDK Manager..."
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --version
 
           echo "Checking AIDL..."
           test -x "$ANDROID_HOME/build-tools/35.0.0/aidl"
           "$ANDROID_HOME/build-tools/35.0.0/aidl" --help >/dev/null 2>&1
-          echo "AIDL is working."
 
           echo "Checking Android platform..."
           test -d "$ANDROID_HOME/platforms/android-35"
-
-          echo "Checking build tools..."
-          test -d "$ANDROID_HOME/build-tools/35.0.0"
 
           echo "ANDROID SDK VERIFICATION SUCCESSFUL"
 
@@ -111,6 +97,30 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install buildozer==1.6.0 cython==0.29.36
+
+      - name: Fix Buildozer SDK Manager path
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import buildozer.targets.android as android
+
+          source_file = Path(android.__file__)
+          source = source_file.read_text()
+
+          old = "self.android_sdk_dir, 'tools', 'bin', sdk_manager_name"
+          new = "self.android_sdk_dir, 'cmdline-tools', 'latest', 'bin', sdk_manager_name"
+
+          if old not in source:
+              raise SystemExit(
+                  "ERROR: Expected Buildozer SDK Manager path was not found."
+              )
+
+          source = source.replace(old, new, 1)
+          source_file.write_text(source)
+
+          print("Buildozer SDK Manager path successfully updated.")
+          print(source_file)
+          PY
 
       - name: Verify project files
         run: |
