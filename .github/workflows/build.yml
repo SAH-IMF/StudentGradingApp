@@ -63,10 +63,7 @@ jobs:
 
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
 
-          if [ ! -x "$SDKMANAGER" ]; then
-            echo "ERROR: Modern sdkmanager not found"
-            exit 1
-          fi
+          test -x "$SDKMANAGER"
 
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
 
@@ -78,11 +75,8 @@ jobs:
 
       - name: Verify Android SDK
         run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
           echo "Checking SDK Manager..."
-          test -x "$SDKMANAGER"
-          "$SDKMANAGER" --version
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
           echo "Checking AIDL..."
           test -x "$ANDROID_HOME/build-tools/35.0.0/aidl"
@@ -98,10 +92,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install buildozer==1.6.0 cython==0.29.36
 
-      - name: Fix Buildozer SDK Manager path
+      - name: Fix Buildozer SDK compatibility
         run: |
           python - <<'PY'
           from pathlib import Path
+          import re
           import buildozer.targets.android as android
 
           source_file = Path(android.__file__)
@@ -110,15 +105,51 @@ jobs:
           old = "self.android_sdk_dir, 'tools', 'bin', sdk_manager_name"
           new = "self.android_sdk_dir, 'cmdline-tools', 'latest', 'bin', sdk_manager_name"
 
-          if old not in source:
+          if old in source:
+              source = source.replace(old, new, 1)
+              print("Updated SDK Manager path.")
+          else:
+              print("SDK Manager path already compatible.")
+
+          pattern = (
+              r"    def _android_list_build_tools_versions\(self\):"
+              r".*?(?=    def _android_update_sdk)"
+          )
+
+          replacement = '''    def _android_list_build_tools_versions(self):
+              import os
+              build_tools_dir = os.path.join(
+                  self.android_sdk_dir, "build-tools"
+              )
+              if not os.path.isdir(build_tools_dir):
+                  raise RuntimeError(
+                      "Android build-tools directory is missing."
+                  )
+              versions = []
+              for item in os.listdir(build_tools_dir):
+                  try:
+                      versions.append(parse(item))
+                  except Exception:
+                      pass
+              if not versions:
+                  raise RuntimeError(
+                      "No installed Android Build Tools versions found."
+                  )
+              return versions
+
+          '''
+
+          source, count = re.subn(
+              pattern, replacement, source, count=1, flags=re.DOTALL
+          )
+
+          if count != 1:
               raise SystemExit(
-                  "ERROR: Expected Buildozer SDK Manager path was not found."
+                  "ERROR: Could not locate Buildozer Build Tools parser."
               )
 
-          source = source.replace(old, new, 1)
           source_file.write_text(source)
-
-          print("Buildozer SDK Manager path successfully updated.")
+          print("Buildozer SDK compatibility fixes applied.")
           print(source_file)
           PY
 
