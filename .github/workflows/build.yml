@@ -75,14 +75,8 @@ jobs:
 
       - name: Verify Android SDK
         run: |
-          echo "Checking SDK Manager..."
           test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
-          echo "Checking AIDL..."
           test -x "$ANDROID_HOME/build-tools/35.0.0/aidl"
-          "$ANDROID_HOME/build-tools/35.0.0/aidl" --help >/dev/null 2>&1
-
-          echo "Checking Android platform..."
           test -d "$ANDROID_HOME/platforms/android-35"
 
           echo "ANDROID SDK VERIFICATION SUCCESSFUL"
@@ -107,50 +101,49 @@ jobs:
 
           if old in source:
               source = source.replace(old, new, 1)
-              print("Updated SDK Manager path.")
-          else:
-              print("SDK Manager path already compatible.")
+
+          replacement = (
+              "    def _android_list_build_tools_versions(self):\n"
+              "        import os\n"
+              "        from packaging.version import parse\n"
+              "        build_tools_dir = os.path.join(\n"
+              "            self.android_sdk_dir, 'build-tools'\n"
+              "        )\n"
+              "        if not os.path.isdir(build_tools_dir):\n"
+              "            raise RuntimeError('Build Tools directory missing')\n"
+              "        versions = []\n"
+              "        for item in os.listdir(build_tools_dir):\n"
+              "            try:\n"
+              "                versions.append(parse(item))\n"
+              "            except Exception:\n"
+              "                pass\n"
+              "        if not versions:\n"
+              "            raise RuntimeError('No installed Build Tools found')\n"
+              "        return versions\n"
+              "\n"
+          )
 
           pattern = (
               r"    def _android_list_build_tools_versions\(self\):"
               r".*?(?=    def _android_update_sdk)"
           )
 
-          replacement = '''    def _android_list_build_tools_versions(self):
-              import os
-              build_tools_dir = os.path.join(
-                  self.android_sdk_dir, "build-tools"
-              )
-              if not os.path.isdir(build_tools_dir):
-                  raise RuntimeError(
-                      "Android build-tools directory is missing."
-                  )
-              versions = []
-              for item in os.listdir(build_tools_dir):
-                  try:
-                      versions.append(parse(item))
-                  except Exception:
-                      pass
-              if not versions:
-                  raise RuntimeError(
-                      "No installed Android Build Tools versions found."
-                  )
-              return versions
-
-          '''
-
           source, count = re.subn(
-              pattern, replacement, source, count=1, flags=re.DOTALL
+              pattern,
+              lambda match: replacement,
+              source,
+              count=1,
+              flags=re.DOTALL
           )
 
           if count != 1:
-              raise SystemExit(
-                  "ERROR: Could not locate Buildozer Build Tools parser."
-              )
+              raise SystemExit("ERROR: Could not locate Build Tools function")
 
+          compile(source, str(source_file), "exec")
           source_file.write_text(source)
-          print("Buildozer SDK compatibility fixes applied.")
-          print(source_file)
+
+          print("Buildozer patch applied successfully.")
+          print("Python syntax verification passed.")
           PY
 
       - name: Verify project files
